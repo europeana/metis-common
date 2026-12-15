@@ -1,13 +1,23 @@
 package eu.europeana.metis.mongo.dao;
 
+import static com.mongodb.client.model.Filters.*;
+
 import com.mongodb.BasicDBObject;
+import com.mongodb.ClientSessionOptions;
+import com.mongodb.MongoCommandException;
+import com.mongodb.ReadConcern;
+import com.mongodb.ReadPreference;
+import com.mongodb.TransactionOptions;
+import com.mongodb.WriteConcern;
 import com.mongodb.client.MongoClient;
+import com.mongodb.client.MongoDatabase;
 import dev.morphia.Datastore;
 import dev.morphia.Morphia;
 import dev.morphia.mapping.Mapper;
 import dev.morphia.query.FindOptions;
 import dev.morphia.query.filters.Filter;
 import dev.morphia.query.filters.Filters;
+import dev.morphia.transactions.MorphiaSession;
 import eu.europeana.corelib.definitions.edm.beans.FullBean;
 import eu.europeana.corelib.edm.model.metainfo.AudioMetaInfoImpl;
 import eu.europeana.corelib.edm.model.metainfo.ImageMetaInfoImpl;
@@ -39,14 +49,13 @@ import eu.europeana.corelib.solr.entity.QualityAnnotationImpl;
 import eu.europeana.corelib.solr.entity.ServiceImpl;
 import eu.europeana.corelib.solr.entity.TimespanImpl;
 import eu.europeana.corelib.solr.entity.WebResourceImpl;
-
 import java.util.Optional;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Stream;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -56,34 +65,84 @@ import org.slf4j.LoggerFactory;
 public class RecordDao {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(RecordDao.class);
-  private static final String ABOUT  = "about";
+  private static final int NAMESPACE_EXISTS_ERROR_CODE = 48;
+  private static final String ABOUT = "about";
+  private static final ClientSessionOptions TRANSACTION_OPTIONS = ClientSessionOptions.builder()
+                                                                                      .defaultTransactionOptions(
+                                                                                          TransactionOptions.builder()
+                                                                                                            .readPreference(
+                                                                                                                ReadPreference.primary())
+                                                                                                            .readConcern(
+                                                                                                                ReadConcern.SNAPSHOT)
+                                                                                                            .writeConcern(
+                                                                                                                WriteConcern.MAJORITY)
+                                                                                                            .build())
+                                                                                      .build();
+
   private final Datastore datastore;
 
   /**
-   * Constructor to initialize the mongo mappings/collections and the {@link Datastore} connection.
-   * Ensures mapped indexes exist before returning. Use the three-argument constructor with
-   * {@code createIndexes = false} to skip index creation.
+   * Constructor to initialize the mongo mappings/collections and the {@link Datastore} connection. Ensures mapped indexes and the
+   * web resource metadata collection exist before returning. Use the three-argument constructor with
+   * {@code createIndexes = false} to skip both steps.
    *
    * @param mongoClient the mongo client connection
-   * @param databaseName the database name of the record redirect database
+   * @param databaseName the database name of the record database
    */
   public RecordDao(MongoClient mongoClient, String databaseName) {
     this(mongoClient, databaseName, true);
   }
 
   /**
-   * Constructor to initialize the mongo mappings/collections and the {@link Datastore} connection.
-   * When enabled, index creation is synchronous: this constructor waits for it to complete.
+   * Constructor to initialize the mongo mappings/collections and the {@link Datastore} connection. When enabled, initialization
+   * completes before this constructor returns. The web resource metadata collection has no mapped indexes and must exist before
+   * transactional writes on MongoDB 4.2.
    *
    * @param mongoClient the mongo client connection
-   * @param databaseName the database name of the record redirect database
-   * @param createIndexes whether to ensure mapped indexes exist
+   * @param databaseName the database name of the record database
+   * @param createIndexes whether to ensure mapped indexes and the web resource metadata collection exist
    */
   public RecordDao(MongoClient mongoClient, String databaseName, boolean createIndexes) {
     this.datastore = createDatastore(mongoClient, databaseName);
     if (createIndexes) {
       LOGGER.info("Initializing database indices");
       datastore.ensureIndexes();
+      ensureWebResourceMetaInfoCollection();
+    }
+  }
+
+  private RecordDao(MorphiaSession morphiaSession) {
+    this.datastore = morphiaSession;
+  }
+
+  /**
+   * Runs the callback in a transaction with snapshot reads and majority writes. The driver may replay the callback. Use the
+   * supplied DAO only within that invocation.
+   *
+   * @param transaction operations to perform with the session-scoped DAO
+   * @param <T> callback result type
+   * @return the transaction result
+   */
+  public <T> T withTransaction(Function<RecordDao, T> transaction) {
+    return datastore.withTransaction(TRANSACTION_OPTIONS,
+        morphiaSession -> transaction.apply(new RecordDao(morphiaSession)));
+  }
+
+  /**
+   * Creates the collection for {@link WebResourceMetaInfoImpl} if it does not already exist. MongoDB 4.2 cannot create
+   * collections within a transaction, and {@code ensureIndexes()} skips this entity because it has no mapped indexes.
+   */
+  private void ensureWebResourceMetaInfoCollection() {
+    final MongoDatabase database = datastore.getDatabase();
+    final String collectionName = datastore.getCollection(WebResourceMetaInfoImpl.class).getNamespace().getCollectionName();
+    if (database.listCollectionNames().filter(eq("name", collectionName)).first() == null) {
+      try {
+        database.createCollection(collectionName);
+      } catch (MongoCommandException exception) {
+        if (exception.getErrorCode() != NAMESPACE_EXISTS_ERROR_CODE) {
+          throw exception;
+        }
+      }
     }
   }
 
@@ -147,8 +206,8 @@ public class RecordDao {
    */
   public boolean hasRecord(String id) {
     return (getDatastore().find(FullBeanImpl.class)
-            .filter(Filters.eq(ABOUT, id))
-            .count() > 0);
+                          .filter(Filters.eq(ABOUT, id))
+                          .count() > 0);
   }
 
   /**
@@ -166,18 +225,18 @@ public class RecordDao {
    * Retrieves a stream of {@link FullBean} objects based on the provided filter and find options.
    *
    * @param filter the filter criteria to apply when fetching the records
-   * @param opts   the find options specifying how the records should be retrieved, such as sorting and pagination
+   * @param opts the find options specifying how the records should be retrieved, such as sorting and pagination
    * @return a {@link Stream} of {@link FullBean} objects that match the provided filter and find options
    */
-  public Stream<FullBean> getRecords(Filter filter, FindOptions opts)  {
+  public Stream<FullBean> getRecords(Filter filter, FindOptions opts) {
     return getDatastore().find(FullBeanImpl.class, opts).filter(filter)
-              .stream().map(this::injectWebMeta);
+                         .stream().map(this::injectWebMeta);
   }
 
   /**
-   * Injects web metadata information into the provided {@link FullBean} instance.
-   * Note: the {@link WebMetaInfo#injectWebMetaInfoBatch(FullBean, RecordDao, String)}
-   *       will ultimately call {@link #retrieveWebMetaInfos} method
+   * Injects web metadata information into the provided {@link FullBean} instance. Note: the
+   * {@link WebMetaInfo#injectWebMetaInfoBatch(FullBean, RecordDao, String)} will ultimately call {@link #retrieveWebMetaInfos}
+   * method
    *
    * @param bean the {@link FullBean} instance to inject metadata information into
    * @return the {@link FullBean} instance with the associated web metadata information
@@ -199,9 +258,9 @@ public class RecordDao {
       start = System.currentTimeMillis();
     }
     FullBeanImpl result = datastore.find(FullBeanImpl.class).filter(Filters.eq(ABOUT, id))
-            .first();
+                                   .first();
     LOGGER.debug("Mongo query find fullbean {} finished in {} ms", id,
-            (System.currentTimeMillis() - start));
+        (System.currentTimeMillis() - start));
     return result;
   }
 
@@ -220,7 +279,8 @@ public class RecordDao {
       start = System.currentTimeMillis();
     }
     List<WebResourceMetaInfoImpl> metaInfoList = getDatastore().find(WebResourceMetaInfoImpl.class)
-        .disableValidation().filter(Filters.eq("_id", basicObject)).iterator().toList();
+                                                               .disableValidation().filter(Filters.eq("_id", basicObject))
+                                                               .iterator().toList();
     LOGGER.debug("Mongo query find metainfo for {} webresources done in {} ms", hashCodes.size(),
         (System.currentTimeMillis() - start));
 
