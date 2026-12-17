@@ -9,11 +9,9 @@ import com.mongodb.MongoClientSettings;
 import com.mongodb.ReadPreference;
 import com.mongodb.client.MongoClient;
 import com.mongodb.connection.ConnectionPoolSettings;
-import eu.europeana.metis.mongo.embedded.EmbeddedLocalhostMongo;
+import eu.europeana.metis.mongo.MongoTestContainersConfiguration;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -24,24 +22,11 @@ import org.junit.jupiter.api.Test;
  */
 class MongoClientProviderTest {
 
-  private static final String DATABASE_NAME = "dbTest";
-
-  private static EmbeddedLocalhostMongo embeddedLocalhostMongo;
-
-  @BeforeAll
-  static void setup() {
-    embeddedLocalhostMongo = new EmbeddedLocalhostMongo();
-    embeddedLocalhostMongo.start();
-  }
-
-  @AfterAll
-  static void tearDown() {
-    embeddedLocalhostMongo.stop();
-  }
+  private static final String DATABASE_NAME = "mongoClientProviderTest";
 
   private static MongoProperties<IllegalArgumentException> getMongoProperties() {
-    final String mongoHost = embeddedLocalhostMongo.getMongoHost();
-    final int mongoPort = embeddedLocalhostMongo.getMongoPort();
+    final String mongoHost = MongoTestContainersConfiguration.getHost();
+    final int mongoPort = MongoTestContainersConfiguration.getPort();
     final MongoProperties<IllegalArgumentException> mongoProperties = new MongoProperties<>(
         IllegalArgumentException::new);
     mongoProperties.setMongoHosts(new String[]{mongoHost}, new int[]{mongoPort});
@@ -63,8 +48,8 @@ class MongoClientProviderTest {
 
   @Test
   void create() {
-    final String mongoHost = embeddedLocalhostMongo.getMongoHost();
-    final int mongoPort = embeddedLocalhostMongo.getMongoPort();
+    final String mongoHost = MongoTestContainersConfiguration.getHost();
+    final int mongoPort = MongoTestContainersConfiguration.getPort();
 
     MongoClientProvider<IllegalArgumentException> mongoClientProvider = MongoClientProvider.create(
         String.format("mongodb://%s:%s", mongoHost, mongoPort));
@@ -74,8 +59,8 @@ class MongoClientProviderTest {
 
   @Test
   void createAsSupplier() {
-    final String mongoHost = embeddedLocalhostMongo.getMongoHost();
-    final int mongoPort = embeddedLocalhostMongo.getMongoPort();
+    final String mongoHost = MongoTestContainersConfiguration.getHost();
+    final int mongoPort = MongoTestContainersConfiguration.getPort();
 
     final Supplier<MongoClient> mongoClientSupplier = MongoClientProvider.createAsSupplier(String.format("mongodb://%s:%s", mongoHost, mongoPort));
 

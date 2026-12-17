@@ -33,7 +33,7 @@ import eu.europeana.corelib.solr.entity.ProvidedCHOImpl;
 import eu.europeana.corelib.solr.entity.ProxyImpl;
 import eu.europeana.corelib.solr.entity.TimespanImpl;
 import eu.europeana.corelib.solr.entity.WebResourceImpl;
-import eu.europeana.metis.mongo.embedded.EmbeddedLocalhostMongo;
+import eu.europeana.metis.mongo.MongoTestContainersConfiguration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Optional;
@@ -54,25 +54,21 @@ import org.junit.jupiter.api.Test;
  */
 class RecordDaoTest {
 
-  private static final String DATABASE_NAME = "dbTest";
+  private static final String DATABASE_NAME = "recordDaoTest";
 
   private static RecordDao recordDao;
 
-  private static EmbeddedLocalhostMongo embeddedLocalhostMongo;
+  private static MongoClient mongoClient;
 
   @BeforeAll
   static void setup() {
-    embeddedLocalhostMongo = new EmbeddedLocalhostMongo();
-    embeddedLocalhostMongo.start();
-    final String mongoHost = embeddedLocalhostMongo.getMongoHost();
-    final int mongoPort = embeddedLocalhostMongo.getMongoPort();
-    final MongoClient mongoClient = MongoClients.create(String.format("mongodb://%s:%s", mongoHost, mongoPort));
+    mongoClient = MongoClients.create(MongoTestContainersConfiguration.getReplicaSetUrl());
     recordDao = new RecordDao(mongoClient, DATABASE_NAME);
   }
 
   @AfterAll
   static void tearDown() {
-    embeddedLocalhostMongo.stop();
+    mongoClient.close();
   }
 
   @Test
@@ -165,10 +161,6 @@ class RecordDaoTest {
 
   @Test
   void createIndexes() {
-    final String mongoHost = embeddedLocalhostMongo.getMongoHost();
-    final int mongoPort = embeddedLocalhostMongo.getMongoPort();
-    final MongoClient mongoClient = MongoClients.create(String.format("mongodb://%s:%s", mongoHost, mongoPort));
-
     recordDao = new RecordDao(mongoClient, DATABASE_NAME, true);
 
     assertNotNull(recordDao);
