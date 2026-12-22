@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoClients;
 import dev.morphia.Datastore;
-import eu.europeana.metis.mongo.embedded.EmbeddedLocalhostMongo;
+import eu.europeana.metis.mongo.MongoTestContainersConfiguration;
 import eu.europeana.metis.mongo.model.RecordRedirect;
 import java.time.Instant;
 import java.util.Date;
@@ -25,25 +25,21 @@ import org.junit.jupiter.api.Test;
  */
 class RecordRedirectDaoTest {
 
-  private static final String DATABASE_NAME = "dbTest";
+  private static final String DATABASE_NAME = "recordRedirectDaoTest";
 
   private static RecordRedirectDao recordRedirectDao;
 
-  private static EmbeddedLocalhostMongo embeddedLocalhostMongo;
+  private static MongoClient mongoClient;
 
   @BeforeAll
   static void setup() {
-    embeddedLocalhostMongo = new EmbeddedLocalhostMongo();
-    embeddedLocalhostMongo.start();
-    final String mongoHost = embeddedLocalhostMongo.getMongoHost();
-    final int mongoPort = embeddedLocalhostMongo.getMongoPort();
-    final MongoClient mongoClient = MongoClients.create(String.format("mongodb://%s:%s", mongoHost, mongoPort));
+    mongoClient = MongoClients.create(MongoTestContainersConfiguration.getReplicaSetUrl());
     recordRedirectDao = new RecordRedirectDao(mongoClient, DATABASE_NAME);
   }
 
   @AfterAll
   static void tearDown() {
-    embeddedLocalhostMongo.stop();
+    mongoClient.close();
   }
 
   @Test

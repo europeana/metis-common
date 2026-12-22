@@ -20,8 +20,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Starts an in memory Mongo database. This class is to be used for unit testing on localhost.
+ * Starts a local MongoDB instance for tests.
+ *
+ * @deprecated Use MongoDB Testcontainers instead. This class will be removed in
+ *     {@code 22-SNAPSHOT}, make sure downstream tests have migrated.
  */
+@Deprecated(since = "21-SNAPSHOT", forRemoval = true)
 public class EmbeddedLocalhostMongo {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(EmbeddedLocalhostMongo.class);

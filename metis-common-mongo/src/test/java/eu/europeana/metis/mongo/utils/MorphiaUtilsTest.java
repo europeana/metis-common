@@ -11,7 +11,7 @@ import dev.morphia.annotations.Entity;
 import dev.morphia.annotations.Id;
 import dev.morphia.query.FindOptions;
 import dev.morphia.query.Query;
-import eu.europeana.metis.mongo.embedded.EmbeddedLocalhostMongo;
+import eu.europeana.metis.mongo.MongoTestContainersConfiguration;
 import eu.europeana.metis.mongo.model.HasMongoObjectId;
 import org.bson.types.ObjectId;
 import org.junit.jupiter.api.AfterAll;
@@ -34,19 +34,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  */
 class MorphiaUtilsTest {
 
-  private static final String DATABASE_NAME = "dbTest";
+  private static final String DATABASE_NAME = "morphiaUtilsTest";
 
   private static Datastore datastore;
 
-  private static EmbeddedLocalhostMongo embeddedLocalhostMongo;
+  private static MongoClient mongoClient;
 
   @BeforeAll
   static void setup() {
-    embeddedLocalhostMongo = new EmbeddedLocalhostMongo();
-    embeddedLocalhostMongo.start();
-    final String mongoHost = embeddedLocalhostMongo.getMongoHost();
-    final int mongoPort = embeddedLocalhostMongo.getMongoPort();
-    final MongoClient mongoClient = MongoClients.create(String.format("mongodb://%s:%s", mongoHost, mongoPort));
+    mongoClient = MongoClients.create(MongoTestContainersConfiguration.getReplicaSetUrl());
     datastore = Morphia.createDatastore(mongoClient, DATABASE_NAME);
     addEntitiesToDatastore();
   }
@@ -54,7 +50,7 @@ class MorphiaUtilsTest {
   @AfterAll
   static void tearDown() {
     removeEntitiesFromDatastore();
-    embeddedLocalhostMongo.stop();
+    mongoClient.close();
   }
 
   @Test
