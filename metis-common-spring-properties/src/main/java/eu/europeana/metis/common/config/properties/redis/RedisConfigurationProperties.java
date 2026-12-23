@@ -14,7 +14,9 @@ public class RedisConfigurationProperties {
   private String username;
   private String password;
   private boolean enableSsl;
+  private boolean enableSslEndpointIdentification = true;
   private boolean enableCustomTruststore;
+  private String keyPrefix = "";
 
   @NestedConfigurationProperty
   //Keep the name as is(zookeeper) for the spring mapping.
@@ -60,6 +62,14 @@ public class RedisConfigurationProperties {
     this.enableSsl = enableSsl;
   }
 
+  public boolean isEnableSslEndpointIdentification() {
+    return enableSslEndpointIdentification;
+  }
+
+  public void setEnableSslEndpointIdentification(boolean enableSslEndpointIdentification) {
+    this.enableSslEndpointIdentification = enableSslEndpointIdentification;
+  }
+
   public boolean isEnableCustomTruststore() {
     return enableCustomTruststore;
   }
@@ -74,5 +84,13 @@ public class RedisConfigurationProperties {
 
   public void setRedisson(RedissonConfigurationProperties redisson) {
     this.redisson = redisson;
+  }
+
+  public String getKeyPrefix() {
+    return keyPrefix;
+  }
+
+  public void setKeyPrefix(String keyPrefix) {
+    this.keyPrefix = keyPrefix;
   }
 }
